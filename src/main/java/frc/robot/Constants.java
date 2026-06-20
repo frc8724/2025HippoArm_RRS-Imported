@@ -32,7 +32,7 @@ public final class Constants {
          * CANcoder offset — measure the CANcoder’s absolute position when the arm is
          * perfectly horizontal
          */
-        public static final double ARM_CANCODER_ABS_OFFSET = 0.312; // Example value; set yours via Phoenix Tuner X
+        public static final double ARM_CANCODER_ABS_OFFSET = 0.1552734375; // Example value; set yours via Phoenix Tuner X
 
         // ----------------------------------------------------------
         // PID tuning gains for CANcoder-based position control
@@ -44,7 +44,7 @@ public final class Constants {
         // ----------------------------------------------------------
         // Motion control and safety configuration
         // ----------------------------------------------------------
-        public static final double ARM_MAX_PERCENT_OUTPUT = 0.85; // Limits motor output for safe testing
+        public static final double ARM_MAX_PERCENT_OUTPUT = 0.250; // Limits motor output for safe testing
         public static final double JOYSTICK_DEADBAND = 0.08; // Ignores small joystick input noise
 
         /** Optional rotation soft limits (in arm shaft rotations) */
@@ -53,6 +53,9 @@ public final class Constants {
 
         /** TalonFX configuration object — preloaded with PID and soft limits */
         public static final TalonFXConfiguration armConfig = new TalonFXConfiguration();
+
+        public static final double ARM_MIN_DEGREES = 0.0;
+        public static final double ARM_MAX_DEGREES = 110.0;
 
         static {
             // PID defaults (for older configurations or tuning references)

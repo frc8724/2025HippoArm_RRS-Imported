@@ -114,7 +114,7 @@ public class RobotContainer {
                                 .withVelocityY(limitedY * MaxSpeed)
                                 .withRotationalRate(rotLimiter.calculate(-driverController.getRightX()) * MaxAngularRate);
                         }));   
-                                     
+
                 // Idle mode when disabled
                 final var idle = new SwerveRequest.Idle();
                 RobotModeTriggers.disabled().whileTrue(
@@ -158,7 +158,9 @@ public class RobotContainer {
                 operatorController.b().onTrue(new MoveArmToPosition(arm, 90.0));
                 operatorController.y().onTrue(new MoveArmToPosition(arm, 110.0));
                 operatorController.rightTrigger().whileTrue(new WaveArmCommand(arm));
-
+                
+                driverController.rightTrigger().toggleOnTrue(new WaveArmCommand(arm));
+                
                 // Return to zero position (horizontal) on Back button
                 operatorController.back().onTrue(new MoveArmToPosition(arm, 0.0));
 
