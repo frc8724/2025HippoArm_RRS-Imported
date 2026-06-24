@@ -24,6 +24,7 @@ import edu.wpi.first.wpilibj2.command.sysid.SysIdRoutine.Direction;
 import frc.robot.generated.TunerConstants;
 import frc.robot.subsystems.CommandSwerveDrivetrain;
 import frc.robot.subsystems.Limelight4;
+
 // === Added imports for Hippo Arm ===
 import frc.robot.subsystems.Arm;
 import frc.robot.commands.MoveArmToPosition;
@@ -31,14 +32,35 @@ import frc.robot.commands.WaveArmCommand;
 
 import frc.robot.commands.PrintLimelightDebug;
 
+// adding import for slew rate limiter
+import edu.wpi.first.math.filter.SlewRateLimiter;
+import edu.wpi.first.math.MathUtil;
+import edu.wpi.first.wpilibj.Timer;
+
+
 public class RobotContainer {
-        private double MaxSpeed = TunerConstants.kSpeedAt12Volts.in(MetersPerSecond) / 3;
-        private double MaxAngularRate = RotationsPerSecond.of(0.75).in(RadiansPerSecond) / 2;
+        private static final double MaxSpeed =
+                TunerConstants.kSpeedAt12Volts.in(MetersPerSecond) / 3;
+
+        private static final double MaxAngularRate =
+                RotationsPerSecond.of(0.75).in(RadiansPerSecond) / 2;
+
+        //Slew rate limiters to make the robot easier to control
+        //private final SlewRateLimiter xLimiter = new SlewRateLimiter(1.0);
+        //private final SlewRateLimiter yLimiter = new SlewRateLimiter(1.0);
+        private final SlewRateLimiter rotLimiter = new SlewRateLimiter(2.0);
+
+        private double limitedX = 0.0;
+        private double limitedY = 0.0;
+        private double lastDriveTime = Timer.getFPGATimestamp();
+
+        private static final double kAccelRate = 1.0;   // normal acceleration
+        private static final double kReverseRate = 4.0; // braking / direction change
 
         /* Setting up bindings for necessary control of the swerve drive platform */
         private final SwerveRequest.FieldCentric drive = new SwerveRequest.FieldCentric()
-                        .withDeadband(MaxSpeed * 0.1)
-                        .withRotationalDeadband(MaxAngularRate * 0.1)
+                        .withDeadband(MaxSpeed * 0.05)
+                        .withRotationalDeadband(MaxAngularRate * 0.05)
                         .withDriveRequestType(DriveRequestType.OpenLoopVoltage);
 
         private final SwerveRequest.SwerveDriveBrake brake = new SwerveRequest.SwerveDriveBrake();
@@ -76,10 +98,22 @@ public class RobotContainer {
         private void configureBindings() {
                 // === Drivetrain controls (driver controller) ===
                 drivetrain.setDefaultCommand(
-                                drivetrain.applyRequest(() -> drive
-                                                .withVelocityX(-driverController.getLeftY() * MaxSpeed)
-                                                .withVelocityY(-driverController.getLeftX() * MaxSpeed)
-                                                .withRotationalRate(-driverController.getRightX() * MaxAngularRate)));
+                        drivetrain.applyRequest(() -> {
+                        double now = Timer.getFPGATimestamp();
+                        double dt = now - lastDriveTime;
+                        lastDriveTime = now;
+
+                        double targetX = -driverController.getLeftY();
+                        double targetY = -driverController.getLeftX();
+
+                        limitedX = asymmetricSlew(limitedX, targetX, dt);
+                        limitedY = asymmetricSlew(limitedY, targetY, dt);
+
+                        return drive
+                                .withVelocityX(limitedX * MaxSpeed)
+                                .withVelocityY(limitedY * MaxSpeed)
+                                .withRotationalRate(rotLimiter.calculate(-driverController.getRightX()) * MaxAngularRate);
+                        }));   
 
                 // Idle mode when disabled
                 final var idle = new SwerveRequest.Idle();
@@ -100,13 +134,16 @@ public class RobotContainer {
                                                 () -> forwardStraight.withVelocityX(-0.5).withVelocityY(0)));
 
                 // SysId bindings
+                // Dynamic tests: Start + Y/X
                 driverController.start().and(driverController.y())
                                 .whileTrue(drivetrain.sysIdDynamic(Direction.kForward));
                 driverController.start().and(driverController.x())
                                 .whileTrue(drivetrain.sysIdDynamic(Direction.kReverse));
-                driverController.start().and(driverController.y())
+
+                // Quasistatic tests: Start + POV Up/Down
+                driverController.start().and(driverController.pov(0))
                                 .whileTrue(drivetrain.sysIdQuasistatic(Direction.kForward));
-                driverController.start().and(driverController.x())
+                driverController.start().and(driverController.pov(180))
                                 .whileTrue(drivetrain.sysIdQuasistatic(Direction.kReverse));
 
                 // Reset field-centric heading
@@ -121,7 +158,9 @@ public class RobotContainer {
                 operatorController.b().onTrue(new MoveArmToPosition(arm, 90.0));
                 operatorController.y().onTrue(new MoveArmToPosition(arm, 110.0));
                 operatorController.rightTrigger().whileTrue(new WaveArmCommand(arm));
-
+                
+                driverController.rightTrigger().toggleOnTrue(new WaveArmCommand(arm));
+                
                 // Return to zero position (horizontal) on Back button
                 operatorController.back().onTrue(new MoveArmToPosition(arm, 0.0));
 
@@ -133,8 +172,23 @@ public class RobotContainer {
                                 }, arm));
 
                 // === Vision Bindings ===
-                driverController.a().whileTrue(printLimelightDebug);
+                // === Vision Bindings ===
+                // Hold Start + Right Bumper to print Limelight debug data.
+                // This avoids conflicting with A, which is used for swerve brake.
+                driverController.start().and(driverController.rightBumper()).whileTrue(printLimelightDebug);
         }
+
+        private double asymmetricSlew(double currentValue, double targetValue, double dtSeconds) {
+                boolean reversingDirection =
+                        Math.signum(currentValue) != Math.signum(targetValue)
+                                && Math.abs(currentValue) > 0.05
+                                && Math.abs(targetValue) > 0.05;
+
+                double rateLimit = reversingDirection ? kReverseRate : kAccelRate;
+                double maxDelta = rateLimit * dtSeconds;
+
+                return currentValue + MathUtil.clamp(targetValue - currentValue, -maxDelta, maxDelta);
+                }
 
         public Command getAutonomousCommand() {
                 return autoChooser.getSelected();
